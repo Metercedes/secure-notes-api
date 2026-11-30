@@ -1,5 +1,11 @@
 package com.metercedes.securenotes.controller;
 
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.springframework.mock.web.MockHttpServletResponse;
 import com.metercedes.securenotes.support.ApiClient;
 import com.metercedes.securenotes.support.IntegrationTestBase;
 import org.junit.jupiter.api.BeforeEach;
@@ -10,6 +16,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -94,6 +101,28 @@ class AuthIntegrationTest extends IntegrationTestBase {
     @Nested
     @DisplayName("Refresh token rotation")
     class Rotation {
+
+        @Test
+        void simultaneousRefreshesIssueOneReplacementAndCommitRevocation() throws Exception {
+            var tokens = api.registerAndCollectTokens("parallel", PASSWORD);
+            var start = new CyclicBarrier(2);
+            Callable<MockHttpServletResponse> refresh = () -> {
+                start.await(5, TimeUnit.SECONDS);
+                return api.refresh(tokens.refreshToken()).andReturn().getResponse();
+            };
+            try (var pool = Executors.newFixedThreadPool(2)) {
+                var first = pool.submit(refresh);
+                var second = pool.submit(refresh);
+                var responses = List.of(first.get(10, TimeUnit.SECONDS),
+                        second.get(10, TimeUnit.SECONDS));
+                assertThat(responses)
+                        .extracting(MockHttpServletResponse::getStatus)
+                        .containsExactlyInAnyOrder(200, 401);
+                var success = responses.stream().filter(response -> response.getStatus() == 200).findFirst().orElseThrow();
+                String replacement = objectMapper.readTree(success.getContentAsString()).get("refreshToken").stringValue();
+                api.refresh(replacement).andExpect(status().isUnauthorized());
+            }
+        }
 
         @Test
         @DisplayName("rotation returns a different refresh token")

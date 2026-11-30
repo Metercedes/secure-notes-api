@@ -6,7 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.HashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -29,7 +29,7 @@ public class RateLimitingFilter extends OncePerRequestFilter {
     private static final Logger securityLog = LoggerFactory.getLogger("SECURITY");
     private static final int MAX_TRACKED_CLIENTS = 100_000;
 
-    private final Map<String, Window> windows = new ConcurrentHashMap<>();
+    private final Map<String, Integer> windows = new HashMap<>();
     private final ClientAddressResolver clientAddressResolver;
     private final boolean enabled;
     private final int generalLimit;
@@ -59,7 +59,8 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         String client = clientAddressResolver.resolve(request);
 
         if (exceedsLimit(client, path, limit)) {
-            securityLog.warn("Rate limit exceeded for {} on {} (limit {}/min)", client, path, limit);
+            securityLog.warn("Rate limit exceeded for {} requests (limit {}/min)",
+                    isAuthenticationEndpoint(path) ? "authentication" : "general API", limit);
             response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
             response.getWriter().write("{\"error\":\"Too Many Requests\",\"details\":\"Rate limit exceeded\"}");
@@ -69,19 +70,24 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
-    private boolean exceedsLimit(String client, String path, int limit) {
+    private long windowMinute = -1;
+
+    private synchronized boolean exceedsLimit(String client, String path, int limit) {
         long minute = System.currentTimeMillis() / 60_000L;
-        String key = (isAuthenticationEndpoint(path) ? "auth:" : "api:") + client;
-
-        // Bounds the map so a spoofed-address flood cannot exhaust heap; the window is one
-        // minute, so dropping state early only ever resets a counter.
-        if (windows.size() > MAX_TRACKED_CLIENTS) {
-            windows.entrySet().removeIf(entry -> entry.getValue().minute() < minute);
+        if (minute != windowMinute) {
+            windows.clear();
+            windowMinute = minute;
         }
-
-        Window window = windows.compute(key, (ignored, current) ->
-                current == null || current.minute() != minute ? new Window(minute, 1) : current.increment());
-        return window.count() > limit;
+        String key = (isAuthenticationEndpoint(path) ? "auth:" : "api:") + client;
+        Integer count = windows.get(key);
+        if (count == null && windows.size() >= MAX_TRACKED_CLIENTS) {
+            return true;
+        }
+        if (count != null && count >= limit) {
+            return true;
+        }
+        windows.put(key, count == null ? 1 : count + 1);
+        return false;
     }
 
     private boolean isAuthenticationEndpoint(String path) {
@@ -89,9 +95,4 @@ public class RateLimitingFilter extends OncePerRequestFilter {
                 || path.startsWith("/api/auth/refresh");
     }
 
-    private record Window(long minute, int count) {
-        Window increment() {
-            return new Window(minute, count + 1);
-        }
-    }
 }

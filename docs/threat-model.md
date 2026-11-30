@@ -27,8 +27,8 @@ hardening are out of scope and are assumed to be handled by whatever fronts the 
 | --- | --- | --- |
 | Credential stuffing | BCrypt cost 12; 10 auth requests/minute per address | `AuthIntegrationTest` |
 | Account enumeration | Identical 401 body for unknown user and wrong password | `Login.doesNotDistinguishUnknownUser` |
-| Token forgery | HS256 with a >=256-bit key, issuer verified, `alg: none` rejected | `JwtServiceTest` |
-| Stolen refresh token replayed | Single-use rotation; replay revokes the whole family | `Rotation.replayRevokesEntireTokenFamily` |
+| Token forgery | HMAC with a configured signing key of at least 256 bits, issuer verified, `alg: none` rejected | `JwtServiceTest` |
+| Stolen refresh token replayed | Single-use rotation; replay revokes all refresh tokens for that account | `Rotation.replayRevokesEntireTokenFamily` |
 | Refresh tokens read from a database dump | Only a SHA-256 digest is stored | `RefreshToken.tokenHash` |
 | IDOR on notes | Ownership checked in the service layer; 404 not 403 | `AccessControlIntegrationTest.CrossUser` |
 | Privilege escalation at registration | Role is assigned server-side, never read from the body | `Roles.registrationCannotElevate` |
@@ -49,8 +49,6 @@ CSRF protection has to come back.
 
 ## Known limitations
 
-These are real and are not claimed to be solved.
-
 - **Rate-limit state is per-instance and in memory.** Two replicas mean two independent counters,
   and a restart clears them. A shared store is needed for a multi-instance deployment.
 - **Access tokens cannot be revoked before they expire.** Logout revokes refresh tokens; an access
@@ -69,3 +67,16 @@ These are real and are not claimed to be solved.
 - **Refresh-token replay detection revokes by account, not by token family.** A user with sessions
   on several devices loses all of them when one token is replayed. That is the safe direction to
   fail, but it is a usability cost worth naming.
+
+## API security review
+
+Object-level access control (API1) is exercised by the cross-user note tests. Authentication
+(API2) is covered by login, token rotation, replay and expiry checks. For resource consumption
+(API4), the limiter admits at most 100,000 address-and-category buckets per process per minute,
+and rejects new keys at capacity. Listing notes still returns an unpaginated collection.
+Administrative routes require a role (API5). Deployment controls (API8) include a required
+signing secret and an explicit choice about trusting forwarded headers.
+
+The service sends access tokens in response bodies. Clients choose how to store them.
+Those choices and the TLS configuration of a reverse proxy require separate review.
+[OWASP API Security Top 10](https://owasp.org/API-Security/editions/2023/en/0x11-t10/)

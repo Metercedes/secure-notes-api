@@ -1,7 +1,7 @@
 plugins {
     java
     jacoco
-    id("org.springframework.boot") version "4.1.1"
+    id("org.springframework.boot") version "4.1.3"
     id("org.cyclonedx.bom") version "3.4.1"
 }
 
@@ -18,20 +18,14 @@ repositories {
     mavenCentral()
 }
 
-// Spring Boot 4.1.1 pins Tomcat 11.0.24, which grype reports as affected by
-// GHSA-9xv2-5v5q-p794, GHSA-h3x4-894j-xpx5 and GHSA-gcx9-497g-6cp6 (all fixed in 11.0.25).
-// Remove this block once the managed version reaches 11.0.25 or later.
-configurations.configureEach {
-    resolutionStrategy.eachDependency {
-        if (requested.group == "org.apache.tomcat.embed") {
-            useVersion("11.0.25")
-            because("CVE fixes not yet in the Spring Boot 4.1.1 managed version")
+dependencies {
+    // Boot 4.1.3 manages Tomcat 11.0.27. Its security fixes are in 11.0.29.
+    constraints {
+        for (module in listOf("tomcat-embed-core", "tomcat-embed-el", "tomcat-embed-websocket")) {
+            implementation("org.apache.tomcat.embed:$module:11.0.29")
         }
     }
-}
-
-dependencies {
-    implementation(platform("org.springframework.boot:spring-boot-dependencies:4.1.1"))
+    implementation(platform("org.springframework.boot:spring-boot-dependencies:4.1.3"))
 
     implementation("org.springframework.boot:spring-boot-starter-web")
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
