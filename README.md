@@ -24,6 +24,8 @@ The build enforces 70% instruction coverage. Integration tests cover concurrent 
 
 ## HTTP interface
 
+The [OpenAPI contract](docs/openapi.yaml) describes the request bodies, responses and access requirements for all 13 operations.
+
 | Routes | Access and behaviour |
 | --- | --- |
 | `POST /api/auth/register`, `/api/auth/login` | Registration and sign-in return an access token and a refresh token. |
