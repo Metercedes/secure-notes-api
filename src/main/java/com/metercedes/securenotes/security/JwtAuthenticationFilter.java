@@ -55,8 +55,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         } catch (RuntimeException e) {
             // A rejected token is an expected condition, not a server fault: leave the context
             // unauthenticated and let the entry point produce 401.
-            securityLog.warn("Rejected bearer token for {} {}: {}",
-                    request.getMethod(), request.getRequestURI(), e.getClass().getSimpleName());
+            securityLog.warn("Rejected bearer token ({})", e.getClass().getSimpleName());
         }
 
         filterChain.doFilter(request, response);

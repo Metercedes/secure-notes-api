@@ -4,6 +4,7 @@ import com.metercedes.securenotes.dto.NoteDto;
 import com.metercedes.securenotes.model.User;
 import com.metercedes.securenotes.support.ApiClient;
 import com.metercedes.securenotes.support.IntegrationTestBase;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -127,6 +128,20 @@ class AccessControlIntegrationTest extends IntegrationTestBase {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.length()").value(0));
         }
+    }
+
+    @Test
+    void patchValidatesSuppliedFieldsAndPreservesOmittedOnes() throws Exception {
+        for (NoteDto invalid : List.of(new NoteDto(null, "  ", null),
+                new NoteDto(null, "x".repeat(201), null), new NoteDto(null, null, "x".repeat(10_001)))) {
+            mockMvc.perform(patch("/api/notes/" + ownedNoteId).header("Authorization", owner.bearer())
+                            .contentType(MediaType.APPLICATION_JSON).content(api.json(invalid)))
+                    .andExpect(status().isBadRequest());
+        }
+        mockMvc.perform(patch("/api/notes/" + ownedNoteId).header("Authorization", owner.bearer())
+                        .contentType(MediaType.APPLICATION_JSON).content(api.json(new NoteDto(null, null, "edited"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.title").value("Owner note"))
+                .andExpect(jsonPath("$.content").value("edited"));
     }
 
     @Nested

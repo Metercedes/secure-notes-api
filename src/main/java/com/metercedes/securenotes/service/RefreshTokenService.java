@@ -28,17 +28,14 @@ public class RefreshTokenService {
 
     private final RefreshTokenRepository refreshTokenRepository;
     private final UserRepository userRepository;
-    private final RefreshTokenRevocations revocations;
     private final SecureRandom secureRandom = new SecureRandom();
     private final Duration refreshTokenTtl;
 
     public RefreshTokenService(RefreshTokenRepository refreshTokenRepository,
                                UserRepository userRepository,
-                               RefreshTokenRevocations revocations,
                                @Value("${security.jwt.refresh-expiration}") Duration refreshTokenTtl) {
         this.refreshTokenRepository = refreshTokenRepository;
         this.userRepository = userRepository;
-        this.revocations = revocations;
         this.refreshTokenTtl = refreshTokenTtl;
     }
 
@@ -49,7 +46,7 @@ public class RefreshTokenService {
      */
     @Transactional
     public IssuedToken issue(String username) {
-        User user = userRepository.findByUsername(username)
+        User user = userRepository.findLockedByUsername(username)
                 .orElseThrow(() -> new NoSuchElementException("User not found"));
         return issue(user);
     }
@@ -68,18 +65,19 @@ public class RefreshTokenService {
      * revokes every outstanding token for that user, since the plaintext is single-use and a
      * second presentation implies it leaked.
      */
-    @Transactional
+    @Transactional(noRollbackFor = InvalidRefreshTokenException.class)
     public RotationResult rotate(String presentedToken) {
-        RefreshToken existing = refreshTokenRepository.findByTokenHash(hash(presentedToken))
+        String digest = hash(presentedToken);
+        // Login, logout and rotation take the same account lock before changing its tokens.
+        User user = userRepository.lockTokenOwner(digest)
                 .orElseThrow(() -> new InvalidRefreshTokenException("Refresh token is not recognised"));
+        RefreshToken existing = refreshTokenRepository.findByTokenHash(digest).orElseThrow();
 
         Instant now = Instant.now();
         if (existing.isRevoked()) {
             securityLog.warn("Refresh token replay detected for user id {}; revoking all sessions",
                     existing.getUser().getId());
-            // Committed in its own transaction: rotate() rolls back when it throws below, and the
-            // revocation must outlive that rollback or the replay would leave the family usable.
-            revocations.revokeAllForUserId(existing.getUser().getId());
+            refreshTokenRepository.revokeActive(user, now);
             throw new InvalidRefreshTokenException("Refresh token has already been used");
         }
         if (existing.isExpired(now)) {
@@ -88,12 +86,13 @@ public class RefreshTokenService {
         }
 
         existing.revoke(now);
-        User user = existing.getUser();
         return new RotationResult(user, issue(user));
     }
 
+    @Transactional
     public void revokeAllFor(String username) {
-        revocations.revokeAllForUsername(username);
+        userRepository.findLockedByUsername(username)
+                .ifPresent(user -> refreshTokenRepository.revokeActive(user, Instant.now()));
     }
 
     private String hash(String token) {
