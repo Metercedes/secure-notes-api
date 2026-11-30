@@ -72,7 +72,7 @@ public class RefreshToken {
     }
 
     public boolean isExpired(Instant now) {
-        return expiryDate.isBefore(now);
+        return !expiryDate.isAfter(now);
     }
 
     public boolean isUsable(Instant now) {
