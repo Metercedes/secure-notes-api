@@ -1,7 +1,7 @@
 plugins {
     java
     jacoco
-    id("org.springframework.boot") version "4.1.3"
+    id("org.springframework.boot") version "4.2.0"
     id("org.cyclonedx.bom") version "3.4.1"
 }
 
@@ -25,7 +25,7 @@ dependencies {
             implementation("org.apache.tomcat.embed:$module:11.0.29")
         }
     }
-    implementation(platform("org.springframework.boot:spring-boot-dependencies:4.1.3"))
+    implementation(platform("org.springframework.boot:spring-boot-dependencies:4.2.0"))
 
     implementation("org.springframework.boot:spring-boot-starter-web")
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
